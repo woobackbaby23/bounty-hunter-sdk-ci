@@ -1,0 +1,71 @@
+name: Read-only SDK certification
+on:
+  workflow_dispatch:
+    inputs:
+      integrity:
+        description: Independently verified npm SHA-512 integrity
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: sdk-certification
+  cancel-in-progress: false
+jobs:
+  certify:
+    if: ${{ github.event.repository.private == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify dependency and run bounded diagnostic
+        env:
+          EXPECTED_INTEGRITY: ${{ inputs.integrity }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(node -p 'process.versions.node.split(".")[0]')" == 24 ]]
+          [[ "$EXPECTED_INTEGRITY" =~ ^sha512-[A-Za-z0-9+/]+={0,2}$ ]]
+          mkdir -p "$RUNNER_TEMP/sdk-check"
+          cd "$RUNNER_TEMP/sdk-check"
+          npm pack --ignore-scripts --registry=https://registry.npmjs.org @makedotfun/sdk@0.2.0
+          actual="sha512-$(openssl dgst -sha512 -binary makedotfun-sdk-0.2.0.tgz | openssl base64 -A)"
+          [[ "$actual" == "$EXPECTED_INTEGRITY" ]]
+          mkdir sdk
+          tar -xzf makedotfun-sdk-0.2.0.tgz -C sdk --strip-components=1
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFile} from 'node:fs/promises';
+          import {pathToFileURL} from 'node:url';
+          import {resolve} from 'node:path';
+          const p = JSON.parse(await readFile('sdk/package.json','utf8'));
+          assert.equal(p.name,'@makedotfun/sdk');
+          assert.equal(p.version,'0.2.0');
+          assert.equal(Object.keys(p.dependencies ?? {}).length,0);
+          const e = p.exports?.['.'];
+          const entry = typeof e === 'string' ? e : typeof e?.import === 'string' ? e.import : e?.import?.default ?? e?.default;
+          assert(typeof entry === 'string' && entry.startsWith('./dist/'));
+          const {createClient} = await import(pathToFileURL(resolve('sdk',entry)));
+          let requests=0;
+          const guardedFetch=async(input,init)=>{
+            const r=new Request(input,init);
+            assert.equal(new URL(r.url).origin,'https://make.fun');
+            assert.equal(r.method,'GET');
+            for(const h of ['authorization','x-api-key','cookie']) assert(!r.headers.has(h));
+            assert(++requests<=20);
+            return fetch(r,{redirect:'error',signal:AbortSignal.timeout(15000)});
+          };
+          const client=createClient({origin:'https://make.fun',fetch:guardedFetch,maxRetries:0,timeoutMs:15000});
+          const seen=new Set();
+          for await(const b of client.bounties.iterate({status:'open',limit:10})){
+            assert(typeof b.slug==='string' && b.slug.length);
+            assert(!seen.has(b.slug));
+            seen.add(b.slug);
+            assert(seen.size<=150);
+          }
+          assert(seen.size>0 && requests>0);
+          const slug=[...seen][0];
+          const detail=await client.request('GET /api/competitions/:slug',{params:{slug}});
+          const requirements=await client.bounties.requirements(slug);
+          assert(detail && typeof detail==='object');
+          assert(requirements && typeof requirements==='object');
+          console.log(JSON.stringify({records:seen.size,requests,detailKeys:Object.keys(detail),requirementsKeys:Object.keys(requirements)}));
+          JS
