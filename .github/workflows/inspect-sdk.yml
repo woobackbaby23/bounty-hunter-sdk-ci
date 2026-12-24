@@ -1,0 +1,30 @@
+name: Inspect SDK metadata
+on: workflow_dispatch
+permissions: {}
+concurrency:
+  group: sdk-inspection
+  cancel-in-progress: false
+jobs:
+  inspect:
+    if: ${{ github.event.repository.private == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Inspect pinned package without executing it
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          curl --fail --silent --show-error --max-time 30 --proto '=https' 'https://registry.npmjs.org/@makedotfun%2fsdk/0.2.0' -o metadata.json
+          jq -e '.name == "@makedotfun/sdk" and .version == "0.2.0"' metadata.json
+          jq '{name,version,repository,engines,dependencies,optionalDependencies,peerDependencies,dist:{integrity:.dist.integrity,tarball:.dist.tarball}}' metadata.json
+          expected="$(jq -er '.dist.integrity' metadata.json)"
+          url="$(jq -er '.dist.tarball' metadata.json)"
+          [[ "$url" == 'https://registry.npmjs.org/@makedotfun/sdk/-/sdk-0.2.0.tgz' ]]
+          curl --fail --silent --show-error --max-time 30 --max-filesize 10000000 --proto '=https' "$url" -o sdk.tgz
+          actual="sha512-$(openssl dgst -sha512 -binary sdk.tgz | openssl base64 -A)"
+          [[ "$expected" == "$actual" ]]
+          printf 'Registry and archive SHA-512 match: %s\n' "$actual"
+          tar -tzf sdk.tgz | head -n 100 || true
+          tar -xOzf sdk.tgz package/package.json | jq '{name,version,exports,main,dependencies,scripts}'
+          echo 'Integrity match only; independent source review and runtime certification remain pending.'
