@@ -22,6 +22,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          node_dir="$(find "${RUNNER_TOOL_CACHE}/node" -mindepth 1 -maxdepth 1 -type d -name '24.*' | sort -V | tail -n 1)"
+          [[ -n "$node_dir" && -x "$node_dir/x64/bin/node" ]]
+          export PATH="$node_dir/x64/bin:$PATH"
+          node --version
           [[ "$(node -p 'process.versions.node.split(".")[0]')" == 24 ]]
           [[ "$EXPECTED_INTEGRITY" =~ ^sha512-[A-Za-z0-9+/]+={0,2}$ ]]
           mkdir -p "$RUNNER_TEMP/sdk-check"
