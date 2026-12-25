@@ -1,12 +1,16 @@
 name: Inspect SDK metadata
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-sdk.yml']
 permissions: {}
 concurrency:
   group: sdk-inspection
   cancel-in-progress: false
 jobs:
   inspect:
-    if: ${{ github.event.repository.private == false }}
+    if: ${{ github.event.repository.private == false && (github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Inspect distributed SDK source once 2026-12-25') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -25,6 +29,21 @@ jobs:
           actual="sha512-$(openssl dgst -sha512 -binary sdk.tgz | openssl base64 -A)"
           [[ "$expected" == "$actual" ]]
           printf 'Registry and archive SHA-512 match: %s\n' "$actual"
-          tar -tzf sdk.tgz | head -n 100 || true
+          [[ "$actual" == 'sha512-QzPY9dpXUZGTql0K2UaMvrvs93LENX2FRkk5p6pb9hxpc3bbByyv64S7LuAe589Oj8aVD3AnJ/6LOtFkqGKCjw==' ]]
+          python3 - <<'PY'
+          import tarfile, json, hashlib
+          with tarfile.open('sdk.tgz','r:gz') as t:
+              members=t.getmembers()
+              assert len(members)<2000
+              assert all(m.isfile() or m.isdir() for m in members)
+              assert all(m.name.startswith('package/') and '..' not in m.name.split('/') for m in members)
+              assert sum(m.size for m in members)<30000000
+              for m in members:
+                  if m.isfile() and m.name.endswith('.js'):
+                      b=t.extractfile(m).read()
+                      print(json.dumps({'path':m.name,'sha256':hashlib.sha256(b).hexdigest(),'bytes':len(b)}))
+                      if m.name in ['package/dist/index.js','package/dist/client.js','package/dist/http.js','package/dist/paging.js','package/dist/resources/bounties.js']:
+                          print(json.dumps({'source':m.name,'text':b.decode()}))
+          PY
           tar -xOzf sdk.tgz package/package.json | jq '{name,version,exports,main,dependencies,scripts}'
           echo 'Integrity match only; independent source review and runtime certification remain pending.'
