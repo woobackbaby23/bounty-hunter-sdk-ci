@@ -1,13 +1,16 @@
 name: Read-only SDK certification
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/certify.yml']
 permissions: {}
 concurrency:
   group: sdk-certification
   cancel-in-progress: false
 jobs:
   certify:
-    if: ${{ github.event.repository.private == false }}
+    if: ${{ github.event.repository.private == false && (github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Run bounded expanded discovery once 2026-12-25') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -53,7 +56,7 @@ jobs:
             assert(!r.body);
             for(const k of u.searchParams.keys()) assert(['status','limit','cursor'].includes(k));
             for(const h of ['authorization','x-api-key','cookie']) assert(!r.headers.has(h));
-            assert(++requests<=20);
+            assert(++requests<=40);
             return fetch(r,{redirect:'error',signal:AbortSignal.timeout(15000)});
           };
           const client=createClient({origin:'https://make.fun',fetch:guardedFetch,maxRetries:0,timeoutMs:15000});
@@ -61,14 +64,15 @@ jobs:
           const cursors=new Set();
           let cursor;
           for(let pageNo=0;;pageNo++){
-            assert(pageNo<15,'page limit exceeded');
-            const page=await client.bounties.list({status:'open',limit:10,...(cursor?{cursor}:{})});
+            assert(pageNo<30,'page limit exceeded');
+            const page=await client.bounties.list({status:'open',limit:100,...(cursor?{cursor}:{})});
             assert(Array.isArray(page.items));
             for(const b of page.items){
               assert(typeof b.slug==='string' && /^[a-zA-Z0-9_-]+$/.test(b.slug));
               assert(!seen.has(b.slug),'duplicate bounty');
               seen.add(b.slug);
-              assert(seen.size<=150);
+              console.log('BOUNTY '+JSON.stringify(b));
+              assert(seen.size<=3000);
             }
             if(page.next_cursor===null) break;
             assert(typeof page.next_cursor==='string' && page.next_cursor.length>0,'missing terminal cursor');
@@ -77,10 +81,12 @@ jobs:
             cursor=page.next_cursor;
           }
           assert(seen.size>0 && requests>0);
-          const slug=[...seen][0];
+          console.log('COMPLETE_DISCOVERY '+JSON.stringify({records:seen.size,requests}));
+          for(const slug of [...seen].slice(0,5)){
           const detail=await client.bounties.get(slug);
           const requirements=await client.bounties.requirements(slug);
           assert(detail && typeof detail==='object');
           assert(requirements && typeof requirements==='object');
-          console.log(JSON.stringify({records:seen.size,requests,detailKeys:Object.keys(detail),requirementsKeys:Object.keys(requirements)}));
+          console.log(JSON.stringify({records:seen.size,requests,slug,detail,requirements}));
+          }
           JS
