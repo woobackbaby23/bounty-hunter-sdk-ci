@@ -1,13 +1,16 @@
 name: Read-only SDK certification
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/certify.yml']
 permissions: {}
 concurrency:
   group: sdk-certification
   cancel-in-progress: false
 jobs:
   certify:
-    if: ${{ github.event.repository.private == false }}
+    if: ${{ github.event.repository.private == false && (github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Run bounded live SDK diagnostic once 2026-12-25') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -30,7 +33,7 @@ jobs:
           [[ "$actual" == "$EXPECTED_INTEGRITY" ]]
           mkdir sdk
           tar -xzf makedotfun-sdk-0.2.0.tgz -C sdk --strip-components=1
-          node --input-type=module <<'JS'
+          env -i PATH="$PATH" HOME="$PWD" node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
           import {readFile} from 'node:fs/promises';
           import {pathToFileURL} from 'node:url';
