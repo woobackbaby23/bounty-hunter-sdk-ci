@@ -1,16 +1,12 @@
 name: Inspect SDK metadata
-on:
-  workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/inspect-sdk.yml']
+on: workflow_dispatch
 permissions: {}
 concurrency:
   group: sdk-inspection
   cancel-in-progress: false
 jobs:
   inspect:
-    if: ${{ github.event.repository.private == false && (github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Inspect distributed SDK source once 2026-12-25') }}
+    if: ${{ github.event.repository.private == false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
