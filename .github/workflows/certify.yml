@@ -1,11 +1,6 @@
 name: Read-only SDK certification
 on:
   workflow_dispatch:
-    inputs:
-      integrity:
-        description: Independently verified npm SHA-512 integrity
-        required: true
-        type: string
 permissions: {}
 concurrency:
   group: sdk-certification
@@ -18,7 +13,7 @@ jobs:
     steps:
       - name: Verify dependency and run bounded diagnostic
         env:
-          EXPECTED_INTEGRITY: ${{ inputs.integrity }}
+          EXPECTED_INTEGRITY: sha512-QzPY9dpXUZGTql0K2UaMvrvs93LENX2FRkk5p6pb9hxpc3bbByyv64S7LuAe589Oj8aVD3AnJ/6LOtFkqGKCjw==
         shell: bash
         run: |
           set -euo pipefail
@@ -67,7 +62,7 @@ jobs:
           }
           assert(seen.size>0 && requests>0);
           const slug=[...seen][0];
-          const detail=await client.request('GET /api/competitions/:slug',{params:{slug}});
+          const detail=await client.bounties.get(slug);
           const requirements=await client.bounties.requirements(slug);
           assert(detail && typeof detail==='object');
           assert(requirements && typeof requirements==='object');
