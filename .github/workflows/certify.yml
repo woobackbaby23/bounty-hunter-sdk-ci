@@ -48,17 +48,33 @@ jobs:
             const r=new Request(input,init);
             assert.equal(new URL(r.url).origin,'https://make.fun');
             assert.equal(r.method,'GET');
+            const u=new URL(r.url);
+            assert(/^\/api\/competitions(?:\/[a-zA-Z0-9_-]+(?:\/requirements)?)?$/.test(u.pathname));
+            assert(!r.body);
+            for(const k of u.searchParams.keys()) assert(['status','limit','cursor'].includes(k));
             for(const h of ['authorization','x-api-key','cookie']) assert(!r.headers.has(h));
             assert(++requests<=20);
             return fetch(r,{redirect:'error',signal:AbortSignal.timeout(15000)});
           };
           const client=createClient({origin:'https://make.fun',fetch:guardedFetch,maxRetries:0,timeoutMs:15000});
           const seen=new Set();
-          for await(const b of client.bounties.iterate({status:'open',limit:10})){
-            assert(typeof b.slug==='string' && b.slug.length);
-            assert(!seen.has(b.slug));
-            seen.add(b.slug);
-            assert(seen.size<=150);
+          const cursors=new Set();
+          let cursor;
+          for(let pageNo=0;;pageNo++){
+            assert(pageNo<15,'page limit exceeded');
+            const page=await client.bounties.list({status:'open',limit:10,...(cursor?{cursor}:{})});
+            assert(Array.isArray(page.items));
+            for(const b of page.items){
+              assert(typeof b.slug==='string' && /^[a-zA-Z0-9_-]+$/.test(b.slug));
+              assert(!seen.has(b.slug),'duplicate bounty');
+              seen.add(b.slug);
+              assert(seen.size<=150);
+            }
+            if(page.next_cursor===null) break;
+            assert(typeof page.next_cursor==='string' && page.next_cursor.length>0,'missing terminal cursor');
+            assert(!cursors.has(page.next_cursor),'repeated cursor');
+            cursors.add(page.next_cursor);
+            cursor=page.next_cursor;
           }
           assert(seen.size>0 && requests>0);
           const slug=[...seen][0];
